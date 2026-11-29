@@ -26,14 +26,15 @@ td input{width:80px;padding:4px 6px;text-align:right}.sc{overflow-x:auto}#cw{hei
 </style></head><body>
 <div id="lock"><form id="lf"><h1>💶 Finanzas</h1><p id="lm"></p>
 <div id="setup" hidden style="display:grid;gap:10px"><input id="repo" placeholder="usuario/finanzas-data" autocapitalize="off"><input id="tok" type="password" placeholder="Token de GitHub (fine-grained)"></div>
-<input id="pin" type="password" inputmode="numeric" maxlength="6" autocomplete="off"><button class="p">Entrar</button></form></div>
+<input id="pin" type="password" inputmode="numeric" maxlength="6" autocomplete="off"><button class="p">Entrar</button><button type="button" id="rs" hidden>Reconfigurar</button></form></div>
 
 <div id="app" hidden>
 <nav><button data-t="arch" class="on">Archivos</button><button data-t="mov">Movimientos</button><button data-t="gra">Gráfica</button><span id="st"></span></nav>
 
 <section id="t-arch"><div class="card"><b>Subir extractos mensuales</b>
 <p class="mu">PDF de Bankinter y/o xlsx de Revolut. Se extraen fecha, descripción e importe; los duplicados se ignoran y los débitos se clasifican por similitud con el histórico.</p>
-<input id="fi" type="file" accept=".pdf,.xlsx" multiple><div id="fr" class="mu" style="margin-top:10px;white-space:pre-line"></div></div></section>
+<input id="fi" type="file" accept=".pdf,.xlsx" multiple><div id="fr" class="mu" style="margin-top:10px;white-space:pre-line"></div></div>
+<div class="card"><div id="fs" class="mu" style="margin-bottom:10px"></div><div class="bar"><button id="bre">Recargar datos</button><button id="bout">Cerrar sesión y reconfigurar</button></div></div></section>
 
 <section id="t-mov" hidden>
 <div class="bar"><select id="fm"></select><select id="fc"></select><input id="fq" type="search" placeholder="Buscar…"></div>
@@ -66,12 +67,13 @@ $('#pin').oninput=()=>{if(localStorage.cfg&&$('#pin').value.length===6)$('#lf').
 $('#lf').onsubmit=async e=>{e.preventDefault();const pin=$('#pin').value;if(!/^\d{6}$/.test(pin))return msg('El PIN son 6 dígitos');
  try{if(!localStorage.cfg){cfg={repo:$('#repo').value.trim(),token:$('#tok').value.trim()};if(!cfg.repo||!cfg.token)return msg('Falta repositorio o token');await load();await seal(pin,cfg)}
  else{try{cfg=await unseal(pin)}catch{const n=+(localStorage.tries||0)+1;localStorage.tries=n;if(n>=3){localStorage.removeItem('cfg');localStorage.tries=0;mode();return msg('3 errores seguidos: acceso bloqueado. Configura de nuevo con tu token.')}$('#pin').value='';return msg(`PIN incorrecto. Intentos restantes: ${3-n}`)}localStorage.tries=0;await load()}
- start()}catch(err){msg(err.message)}};
+ start()}catch(err){msg(err.message);$('#rs').hidden=!localStorage.cfg}};
+$('#rs').onclick=()=>{localStorage.removeItem('cfg');localStorage.tries=0;$('#rs').hidden=true;msg('');mode()};
 
 /* ---------- Persistencia en repo privado (GitHub Contents API) ---------- */
 const api=()=>`https://api.github.com/repos/${cfg.repo}/contents/data.json`,H=()=>({Authorization:'Bearer '+cfg.token,Accept:'application/vnd.github+json'});
 async function load(){const r=await fetch(api()+'?t='+Date.now(),{headers:H()});
- if(r.status===404){D={v:1,movs:[],params:{},log:[]};sha=undefined;return}
+ if(r.status===404){const rr=await fetch(`https://api.github.com/repos/${cfg.repo}`,{headers:H()});throw Error(rr.ok?'No encuentro data.json en la raíz de '+cfg.repo:'Sin acceso a '+cfg.repo+': revisa el nombre y que el token tenga permiso sobre ese repositorio')}
  if(!r.ok)throw Error('GitHub '+r.status+' (revisa repo y token)');const j=await r.json();sha=j.sha;D=JSON.parse(dec.decode(ub(j.content.replace(/\n/g,''))))}
 async function doSave(){st('Guardando…');const r=await fetch(api(),{method:'PUT',headers:H(),body:JSON.stringify({message:'actualización '+new Date().toISOString(),content:b64(enc.encode(JSON.stringify(D))),sha})});
  if(!r.ok){st('⚠ Error '+r.status);return}sha=(await r.json()).content.sha;st('Guardado ✓')}
@@ -113,7 +115,7 @@ function renderM(){const ms=months().reverse(),cs=cats();
  $('#fc').innerHTML='<option value="">Todas las clasif.</option><option value="_">Sin clasificar</option>'+cs.map(c=>`<option>${esc(c)}</option>`).join('');$('#fc').value=S.c;
  const opts=cs.map(c=>`<option>${esc(c)}</option>`).join('');
  const f=D.movs.filter(m=>(!S.m||mk(m.d)===S.m)&&(!S.c||(S.c==='_'?!m.cls:m.cls===S.c))&&(!S.q||m.desc.toLowerCase().includes(S.q))),v=f.slice(-300);
- $('#mi').textContent=`${f.length} movimientos`+(f.length>300?' · mostrando los últimos 300':'');
+ $('#fs').textContent=`${D.movs.length} movimientos cargados · ${months().length} meses`;$('#mi').textContent=`${f.length} movimientos (de ${D.movs.length} cargados)`+(f.length>300?' · mostrando los últimos 300':'');
  $('#ml').innerHTML=v.map(m=>`<div class="r ${m.amt>0?'pos':''} ${m.cls?'':'blank'}"><input type="checkbox" class="c" data-i="${m.id}" ${S.C.has(m.id)?'checked':''}>
  <div class="b"><div class="t">${esc(m.desc)}</div><div class="s">${fd(m.d)}<select data-i="${m.id}"><option value="">— sin clasificar</option>${opts.replace(`<option>${esc(m.cls)}</option>`,`<option selected>${esc(m.cls)}</option>`)}</select></div></div>
  <div class="a">${eur(m.amt)}</div><input type="checkbox" class="x" title="Borrar" data-i="${m.id}" ${S.X.has(m.id)?'checked':''}></div>`).join('');btns()}
@@ -154,6 +156,8 @@ function renderG(){const t=$('#gs').value,st_=stats(),ys=[...new Set(st_.map(s=>
 $('#gs').onchange=$('#gy').onchange=$('#gmo').onchange=renderG;
 $('#gt').onchange=e=>{const t=e.target;if(!t.dataset.k)return;(D.params[t.dataset.k]=D.params[t.dataset.k]||{})[t.dataset.f]=parseFloat(t.value)||0;saveSoon()};
 
+$('#bre').onclick=async()=>{try{st('Cargando…');await load();S.m=latest();renderM();st('Cargado ✓')}catch(e){st('⚠ '+e.message)}};
+$('#bout').onclick=()=>{if(confirm('Se borrará el token de este dispositivo. ¿Continuar?')){localStorage.removeItem('cfg');location.reload()}};
 /* ---------- Navegación y arranque ---------- */
 document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{document.querySelectorAll('nav button').forEach(x=>x.classList.toggle('on',x===b));['arch','mov','gra'].forEach(t=>$('#t-'+t).hidden=t!==b.dataset.t);if(b.dataset.t==='gra')renderG();if(b.dataset.t==='mov')renderM()});
 function start(){$('#lock').hidden=true;$('#app').hidden=false;S.m=latest();D.log=D.log||[];D.params=D.params||{};renderM()}
