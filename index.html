@@ -54,6 +54,7 @@ section{padding:34px 14px 120px;max-width:760px;margin:0 auto}
 .a{font-variant-numeric:tabular-nums;font-weight:600}.pos .a{color:var(--ac);text-shadow:0 0 14px rgba(46,230,182,.35)}
 .r input[type=checkbox]{width:20px;height:20px;accent-color:var(--ac);flex:none;padding:0}.r .x{accent-color:var(--ng)}.blank select{border-color:var(--am);box-shadow:0 0 0 2px rgba(255,179,71,.12)}
 
+#tl{margin-top:4px}.tg{display:flex;align-items:center;gap:8px;padding:9px 2px;border-bottom:1px solid var(--line)}.tg:last-child{border-bottom:0}.tg .t{flex:1;min-width:0}.tg button{padding:5px 10px;font-size:12px;border-radius:9px}
 table{width:100%;border-collapse:collapse;font-size:13px;font-variant-numeric:tabular-nums}th,td{padding:8px 5px;text-align:right;border-bottom:1px solid var(--line)}th{color:var(--mu);font-weight:600}th:first-child,td:first-child{text-align:left}
 td input{width:84px;padding:5px 8px;text-align:right;border-radius:9px}
 .sc{overflow-x:auto}#cw{height:330px;position:relative}.mu{color:var(--mu);font-size:13px}
@@ -70,6 +71,8 @@ td input{width:84px;padding:5px 8px;text-align:right;border-radius:9px}
 <section id="t-arch" hidden><div class="card"><b>Subir extractos mensuales</b>
 <p class="mu">PDF de Bankinter y/o xlsx de Revolut. Se extraen fecha, descripción e importe; los duplicados se ignoran y los débitos se clasifican por similitud con el histórico.</p>
 <input id="fi" type="file" accept=".pdf,.xlsx" multiple><div id="fr" class="mu" style="margin-top:10px;white-space:pre-line"></div></div>
+<div class="card"><b>Etiquetas</b><p class="mu">Crea, renombra o elimina las categorías. Al renombrar a un nombre existente se fusionan; al eliminar, sus movimientos quedan sin clasificar.</p>
+<div class="bar"><input id="tn" placeholder="Nueva etiqueta" style="flex:1;min-width:120px"><button id="ta" class="p">Añadir</button></div><div id="tl"></div></div>
 <div class="card"><div id="fs" class="mu" style="margin-bottom:10px"></div><div class="bar"><button id="bre">Recargar datos</button><button id="bout">Cerrar sesión y reconfigurar</button></div></div></section>
 
 <section id="t-mov" hidden>
@@ -92,7 +95,7 @@ const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;',
 const eur=n=>n.toLocaleString('es-ES',{style:'currency',currency:'EUR'}),r2=n=>Math.round(n*100)/100;
 const mk=d=>d.slice(0,7),lab=m=>m.replace('-',' - '),fd=d=>d.split('-').reverse().join('/'),p2=n=>String(n).padStart(2,'0');
 const ymd=d=>`${d.getFullYear()}-${p2(d.getMonth()+1)}-${p2(d.getDate())}`;
-let cfg,sha,D,ch,tmr,q=Promise.resolve();const S={m:'',c:'',q:'',C:new Set(),X:new Set()};
+let cfg,sha,D,ch,tmr,q=Promise.resolve();const S={m:'',c:'',q:'',C:new Set()};
 const st=t=>$('#st').textContent=t,msg=t=>$('#lm').textContent=t;
 
 /* ---------- PIN + cifrado del token ---------- */
@@ -146,7 +149,7 @@ $('#fi').onchange=async e=>{const o=$('#fr');o.textContent='Procesando…';try{l
 
 /* ---------- Movimientos ---------- */
 const months=()=>[...new Set(D.movs.map(m=>mk(m.d)))].sort(),latest=()=>months().pop()||'';
-const cats=()=>[...new Set([...D.movs.map(m=>m.cls).filter(Boolean),'Nómina'])].sort((a,b)=>a.localeCompare(b,'es'));
+const cats=()=>[...new Set([...D.movs.map(m=>m.cls).filter(Boolean),...(D.tags||[]),'Nómina'])].sort((a,b)=>a.localeCompare(b,'es'));
 function renderM(){const ms=months().reverse(),cs=cats();
  $('#fm').innerHTML='<option value="">Todos los meses</option>'+ms.map(m=>`<option value="${m}">${lab(m)}</option>`).join('');$('#fm').value=S.m;
  $('#fc').innerHTML='<option value="">Todas las clasif.</option><option value="_">Sin clasificar</option>'+cs.map(c=>`<option>${esc(c)}</option>`).join('');$('#fc').value=S.c;
@@ -155,12 +158,12 @@ function renderM(){const ms=months().reverse(),cs=cats();
  $('#fs').textContent=`${D.movs.length} movimientos cargados · ${months().length} meses`;$('#mi').textContent=`${f.length} movimientos (de ${D.movs.length} cargados)`+(f.length>300?' · mostrando los últimos 300':'');
  $('#ml').innerHTML=v.map(m=>`<div class="r ${m.amt>0?'pos':''} ${m.cls?'':'blank'}" style="border-left:4px solid ${col(m.cls)};padding-left:8px"><input type="checkbox" class="c" data-i="${m.id}" ${S.C.has(m.id)?'checked':''}>
  <div class="b"><div class="t">${esc(m.desc)}</div><div class="s">${fd(m.d)}<select data-i="${m.id}"><option value="">— sin clasificar</option>${opts.replace(`<option>${esc(m.cls)}</option>`,`<option selected>${esc(m.cls)}</option>`)}</select></div></div>
- <div class="a">${eur(m.amt)}</div><input type="checkbox" class="x" title="Borrar" data-i="${m.id}" ${S.X.has(m.id)?'checked':''}></div>`).join('');btns()}
-function btns(){$('#bc').textContent=`Combinar (${S.C.size})`;$('#bd').textContent=`Borrar (${S.X.size})`;$('#bu').disabled=!D.log.length}
+ <div class="a">${eur(m.amt)}</div></div>`).join('');renderT();btns()}
+function btns(){const n=S.C.size;$('#bc').textContent=`Combinar (${n})`;$('#bd').textContent=`Borrar (${n})`;$('#bc').disabled=$('#bd').disabled=!n;$('#bu').disabled=!D.log.length}
 $('#fm').onchange=e=>{S.m=e.target.value;renderM()};$('#fc').onchange=e=>{S.c=e.target.value;renderM()};$('#fq').oninput=e=>{S.q=e.target.value.toLowerCase();renderM()};
-$('#ml').onchange=e=>{const t=e.target,id=t.dataset.i;if(t.classList.contains('c'))t.checked?S.C.add(id):S.C.delete(id);else if(t.classList.contains('x'))t.checked?S.X.add(id):S.X.delete(id);
- else{D.movs.find(x=>x.id===id).cls=t.value;t.closest('.r').classList.toggle('blank',!t.value);saveSoon()}btns()};
-$('#bd').onclick=()=>{if(!S.X.size||!confirm(`¿Borrar ${S.X.size} movimientos?`))return;D.movs=D.movs.filter(m=>!S.X.has(m.id));S.C=new Set([...S.C].filter(i=>!S.X.has(i)));S.X.clear();save();renderM()};
+$('#ml').onchange=e=>{const t=e.target,id=t.dataset.i;if(t.classList.contains('c'))t.checked?S.C.add(id):S.C.delete(id);
+ else{D.movs.find(x=>x.id===id).cls=t.value;t.closest('.r').classList.toggle('blank',!t.value);saveSoon();renderT()}btns()};
+$('#bd').onclick=()=>{if(!S.C.size||!confirm(`¿Borrar ${S.C.size} movimientos?`))return;D.movs=D.movs.filter(m=>!S.C.has(m.id));S.C.clear();save();renderM()};
 $('#bc').onclick=()=>{const sel=D.movs.filter(m=>S.C.has(m.id)),cr=sel.filter(m=>m.amt>0),db=sel.filter(m=>m.amt<0);
  if(!cr.length||!db.length)return alert('Selecciona al menos un crédito y un débito.');
  const C=r2(cr.reduce((a,m)=>a+m.amt,0)),T=r2(-db.reduce((a,m)=>a+m.amt,0));
@@ -169,6 +172,19 @@ $('#bc').onclick=()=>{const sel=D.movs.filter(m=>S.C.has(m.id)),cr=sel.filter(m=
  let left=C;db.forEach((m,i)=>{const cut=i===db.length-1?left:r2(C*-m.amt/T);left=r2(left-cut);m.amt=r2(m.amt+cut)});
  D.movs=D.movs.filter(m=>!cr.includes(m));S.C.clear();save();renderM()};
 $('#bu').onclick=()=>{const o=D.log.pop();if(!o)return;o.db.forEach(x=>{const m=D.movs.find(y=>y.id===x.id);if(m)m.amt=x.amt});D.movs.push(...o.cr);D.movs.sort((a,b)=>a.d<b.d?-1:a.d>b.d?1:0);save();renderM()};
+
+/* ---------- Gestor de etiquetas ---------- */
+function renderT(){const n={};D.movs.forEach(m=>{if(m.cls)n[m.cls]=(n[m.cls]||0)+1});
+ $('#tl').innerHTML=cats().map(c=>`<div class="tg"><span class="dot" style="background:${col(c)};color:${col(c)}"></span><span class="t">${esc(c)}</span><span class="mu">${n[c]||0}</span>${c==='Nómina'?'<span class="mu">fija</span>':`<button data-a="ren" data-c="${esc(c)}">Renombrar</button><button data-a="del" data-c="${esc(c)}">Eliminar</button>`}</div>`).join('')}
+$('#ta').onclick=()=>{const n=$('#tn').value.trim();if(!n)return;if(cats().some(c=>c.toLowerCase()===n.toLowerCase()))return alert('Esa etiqueta ya existe.');D.tags.push(n);$('#tn').value='';save();renderM()};
+$('#tn').onkeydown=e=>{if(e.key==='Enter')$('#ta').click()};
+$('#tl').onclick=e=>{const b=e.target.closest('button');if(!b)return;const c=b.dataset.c;
+ if(b.dataset.a==='ren'){const n=(prompt('Nuevo nombre para «'+c+'»',c)||'').trim();if(!n||n===c)return;if(n==='Nómina')return alert('«Nómina» es una etiqueta reservada.');
+  if(cats().includes(n)&&!confirm(`«${n}» ya existe. ¿Fusionar «${c}» en «${n}»?`))return;
+  D.movs.forEach(m=>{if(m.cls===c)m.cls=n});D.tags=D.tags.filter(t=>t!==c);if(!D.tags.includes(n))D.tags.push(n)}
+ else{const k=D.movs.filter(m=>m.cls===c).length;if(!confirm(`¿Eliminar «${c}»?`+(k?` ${k} movimientos quedarán sin clasificar.`:'')))return;
+  D.movs.forEach(m=>{if(m.cls===c)m.cls=''});D.tags=D.tags.filter(t=>t!==c)}
+ if(S.c===c)S.c='';save();renderM()};
 
 /* ---------- Gráfica ---------- */
 function stats(){const M={};D.movs.forEach(m=>{if(!m.cls)return;const k=mk(m.d),o=M[k]=M[k]||{nom:0,g:0};m.cls==='Nómina'?o.nom+=m.amt:o.g-=m.amt});
@@ -201,6 +217,6 @@ $('#bout').onclick=()=>{if(confirm('Se borrará el token de este dispositivo. ¿
 /* ---------- Navegación y arranque ---------- */
 document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{document.querySelectorAll('nav button').forEach(x=>x.classList.toggle('on',x===b));['arch','mov','gra'].forEach(t=>$('#t-'+t).hidden=t!==b.dataset.t);if(b.dataset.t==='gra')renderG();if(b.dataset.t==='mov')renderM()});
 function migrate(){if(D.fx)return false;D.movs.forEach(m=>{const i=+m.id.slice(1);if(m.id[0]==='m'&&((i>=242&&i<=345)||(i>=974&&i<=1038))){m.amt=r2(-m.amt);m.desc=m.desc.replace(/^\d\d\/\d\d \d\d\/\d\d /,'')}});D.fx=1;return true}
-function start(){$('#lock').hidden=true;$('#app').hidden=false;D.log=D.log||[];D.params=D.params||{};if(migrate())save();S.m=latest();renderM();renderG()}
+function start(){$('#lock').hidden=true;$('#app').hidden=false;D.log=D.log||[];D.params=D.params||{};D.tags=D.tags||[];if(migrate())save();S.m=latest();renderM();renderG()}
 mode();if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js');
 </script></body></html>
