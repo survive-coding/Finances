@@ -72,7 +72,7 @@ td input{width:84px;padding:5px 8px;text-align:right;border-radius:9px}
 <span id="st"></span>
 
 <section id="t-arch" hidden><div class="card"><b>Subir extractos mensuales</b>
-<p class="mu">PDF de Bankinter y/o xlsx de Revolut. Se extraen fecha, descripción e importe; los duplicados se ignoran y los débitos se clasifican por similitud con el histórico.</p>
+<p class="mu">PDF de Bankinter, y PDF o xlsx de Revolut. Se extraen fecha, descripción e importe; los duplicados se ignoran y los débitos se clasifican por similitud con el histórico.</p>
 <input id="fi" type="file" accept=".pdf,.xlsx" multiple><div id="fr" class="mu" style="margin-top:10px;white-space:pre-line"></div></div>
 <div class="card"><b>Etiquetas</b><p class="mu">Crea, renombra o elimina las categorías. Al renombrar a un nombre existente se fusionan; solo se pueden eliminar las que no tienen movimientos.</p>
 <div class="bar"><input id="tn" placeholder="Nueva etiqueta" style="flex:1;min-width:120px"><button id="ta" class="p">Añadir</button></div><div id="tl"></div></div>
@@ -132,13 +132,35 @@ function classify(I,desc){const t=toks(desc);if(!t.size)return '';let best=0,agg
 
 /* ---------- Lectura de extractos ---------- */
 const N=s=>parseFloat(s.replace(/\./g,'').replace(',','.'));
-async function parsePdf(f){pdfjsLib.GlobalWorkerOptions.workerSrc=URL.createObjectURL(new Blob(['importScripts("https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js")']));
- const pdf=await pdfjsLib.getDocument({data:await f.arrayBuffer()}).promise;let prev=null,out=[];
- for(let p=1;p<=pdf.numPages;p++){const it=(await(await pdf.getPage(p)).getTextContent()).items.filter(i=>i.str.trim()).map(i=>({s:i.str,x:i.transform[4],y:i.transform[5]})).sort((a,b)=>b.y-a.y||a.x-b.x);
+const MES={ene:1,feb:2,mar:3,abr:4,may:5,jun:6,jul:7,ago:8,sep:9,sept:9,oct:10,nov:11,dic:12};
+async function pdfLines(f){pdfjsLib.GlobalWorkerOptions.workerSrc=URL.createObjectURL(new Blob(['importScripts("https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js")']));
+ const pdf=await pdfjsLib.getDocument({data:await f.arrayBuffer()}).promise,out=[];
+ for(let p=1;p<=pdf.numPages;p++){const it=(await(await pdf.getPage(p)).getTextContent()).items.filter(i=>i.str.trim()).map(i=>({s:i.str,x:i.transform[4],y:i.transform[5],h:Math.abs(i.transform[3])})).sort((a,b)=>b.y-a.y||a.x-b.x);
   const L=[];it.forEach(i=>{const l=L[L.length-1];l&&Math.abs(l.y-i.y)<3?l.i.push(i):L.push({y:i.y,i:[i]})});
-  L.forEach(l=>{const line=l.i.sort((a,b)=>a.x-b.x).map(i=>i.s).join(' ').replace(/\s+/g,' ').trim();let m;
-   if(/ANTERIOR|A N T E R/.test(line)&&(m=line.match(/([\d.]+,\d{2})\s*$/)))prev=N(m[1]);
-   else if(m=line.match(/^(\d\d)-(\d\d)-(\d\d)\s+\d+\s+\d\d-\d\d-\d\d\s+(.+?)\s+([\d.]+,\d{2})\s+([\d.]+,\d{2})$/)){const bal=N(m[6]);out.push({d:`20${m[3]}-${m[2]}-${m[1]}`,desc:m[4].replace(/\s*\/\s*/g,' '),amt:prev==null?-N(m[5]):r2(bal-prev)});prev=bal}})}
+  L.forEach(l=>{const i=l.i.sort((a,b)=>a.x-b.x);out.push({i,t:i.map(x=>x.s).join(' ').replace(/\s+/g,' ').trim()})})}
+ return out}
+async function parsePdf(f){const L=await pdfLines(f);return L.some(l=>/Revolut Bank UAB/.test(l.t))?pdfRevolut(L):pdfBankinter(L)}
+function pdfBankinter(L){let prev=null,out=[];
+ L.forEach(({t:line})=>{let m;
+  if(/ANTERIOR|A N T E R/.test(line)&&(m=line.match(/([\d.]+,\d{2})\s*$/)))prev=N(m[1]);
+  else if(m=line.match(/^(\d\d)-(\d\d)-(\d\d)\s+\d+\s+\d\d-\d\d-\d\d\s+(.+?)\s+([\d.]+,\d{2})\s+([\d.]+,\d{2})$/)){const bal=N(m[6]);out.push({d:`20${m[3]}-${m[2]}-${m[1]}`,desc:m[4].replace(/\s*\/\s*/g,' '),amt:prev==null?-N(m[5]):r2(bal-prev)});prev=bal}});
+ return out}
+/* Revolut PDF: fecha = fecha valor (igual que «Fecha de finalización» del xlsx); el signo sale de la variación del saldo y se valida contra el resumen */
+function pdfRevolut(L){const AM=/\d{1,3}(?:\.\d{3})*,\d{2}€/g,DT=/^(\d{1,2}) ([a-zñ]{3,4}) (\d{4}) (\d{1,2}) ([a-zñ]{3,4}) (\d{4})\s*/i,n=s=>N(s.replace('€',''));
+ let ini=null,fin=null,body=0,cur=null;const rows=[];
+ for(const l of L){const a=l.t.match(AM);
+  if(ini==null&&/^Cuenta\b/.test(l.t)&&a&&a.length===4){ini=n(a[0]);fin=n(a[3])}
+  if(!body&&DT.test(l.t))body=Math.max(...l.i.map(x=>x.h))}
+ if(ini==null)throw Error('Revolut: no encuentro el resumen de saldos del extracto');
+ if(!body)return [];
+ for(const l of L){const t=l.i.filter(x=>x.h>=body*.85).map(x=>x.s).join(' ').replace(/\s+/g,' ').trim(),m=t.match(DT);
+  if(m){const mo=MES[m[5].toLowerCase()];if(!mo)throw Error('Revolut: mes no reconocido «'+m[5]+'»');cur={d:`${m[6]}-${p2(mo)}-${p2(+m[4])}`,t:t.slice(m[0].length)};rows.push(cur)}
+  else if(/Notificar la tarjeta|Fecha valor|^Transacciones de|^Resumen del|^Página \d+ de \d+/.test(t))cur=null;
+  else if(cur)cur.t+=' '+t}
+ let prev=ini;const out=rows.map(r=>{const a=r.t.match(AM);if(!a||a.length<2)throw Error('Revolut: no encuentro importe y saldo en «'+r.t+'»');
+  const bal=n(a[a.length-1]),amt=r2(bal-prev);if(Math.abs(Math.abs(amt)-n(a[a.length-2]))>.005)throw Error('Revolut: el saldo no cuadra en «'+r.t+'»');prev=bal;
+  return{d:r.d,desc:r.t.replace(AM,'').replace(/\s+/g,' ').trim(),amt}});
+ if(Math.abs(prev-fin)>.005)throw Error('Revolut: el saldo final no cuadra con el del extracto');
  return out}
 async function parseXlsx(f){const wb=XLSX.read(await f.arrayBuffer(),{cellDates:true});const r=XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{header:1,raw:true}),h=r[0],ix=p=>h.findIndex(x=>String(x).startsWith(p));
  const a=ix('Fecha de inicio'),b=ix('Fecha de fin'),c=ix('Descrip'),d=ix('Importe');if([a,b,c,d].includes(-1))throw Error('Formato Revolut no reconocido');
