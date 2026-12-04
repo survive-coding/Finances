@@ -84,8 +84,8 @@ td input{width:84px;padding:5px 8px;text-align:right;border-radius:9px}
 <div class="mu" id="mi"></div><div id="ml"></div></section>
 
 <section id="t-gra">
-<div class="bar"><select id="gs"><option value="hist" selected>Medias históricas</option><option value="men">Gasto · Ahorro · Intereses (barras)</option><option value="pie">Gasto por categoría</option><option value="res">Resumen mensual (tabla)</option><option value="aj">Ajustes mensuales (editable)</option></select>
-<select id="gy"></select><select id="gmo"></select><select id="gk"><option value="tot">Total</option><option value="med">Media mensual</option></select><select id="gv"><option value="g">Gráfica</option><option value="t">Tabla</option></select></div>
+<div class="bar"><select id="gs"><option value="hist" selected>Medias históricas</option><option value="men">Gasto · Ahorro · Intereses (barras)</option><option value="evo">Evolución por categorías</option><option value="pie">Gasto por categoría</option><option value="res">Resumen mensual (tabla)</option><option value="aj">Ajustes mensuales (editable)</option></select>
+<select id="ge"></select><select id="gy"></select><select id="gmo"></select><select id="gk"><option value="tot">Total</option><option value="med">Media mensual</option></select><select id="gv"><option value="g">Gráfica</option><option value="t">Tabla</option></select></div>
 <div class="card"><div class="sc"><div id="cw"><canvas id="cv"></canvas></div></div><div id="gt" class="sc z"></div></div></section>
 <nav><button data-t="gra" class="on">Gráfica</button><button data-t="mov">Movimientos</button><button data-t="arch">Archivos</button></nav>
 </div>
@@ -214,14 +214,14 @@ $('#tl').onclick=e=>{const b=e.target.closest('button');if(!b)return;const c=b.d
 /* ---------- Gráfica ---------- */
 function stats(){const M={};D.movs.forEach(m=>{if(!m.cls)return;const k=mk(m.d),o=M[k]=M[k]||{nom:0,g:0};m.cls==='Nómina'?o.nom+=m.amt:o.g-=m.amt});
  Object.keys(D.params).forEach(k=>M[k]=M[k]||{nom:0,g:0});
- return Object.keys(M).sort().map(k=>{const p=D.params[k]||{},o=M[k],gasto=o.g+(p.ajuste||0),sue=o.nom>0?o.nom:(p.sueldo||0),int=p.intereses||0;return{k,sue,gasto,int,aho:sue-gasto+int}})}
+ return Object.keys(M).filter(k=>k<mk(ymd(new Date()))).sort().map(k=>{const p=D.params[k]||{},o=M[k],gasto=o.g+(p.ajuste||0),sue=o.nom>0?o.nom:(p.sueldo||0),int=p.intereses||0;return{k,sue,gasto,int,aho:sue-gasto+int}})}
 const CC={'Bares/Restaurantes':'#f97316','Supermercados':'#22c55e','Viajes':'#38bdf8','Compras':'#ec4899','Deporte':'#84cc16','Entretenimiento':'#a855f7','Trabajo':'#94a3b8','Transporte':'#14b8a6','Alquiler':'#ef4444','Telefonía':'#6366f1','Plan de pensiones':'#d6a77a','Agua':'#2563eb','Luz':'#fde047','Formación':'#f0abfc','Nómina':'#a7f3d0'};
 const col=c=>!c?'#ffffff':CC[c]||`hsl(${[...c].reduce((a,x)=>(a*31+x.charCodeAt(0))>>>0,7)%360} 65% 62%)`;
 const PAL=['#34d399','#60a5fa','#f472b6','#fbbf24','#a78bfa','#fb923c','#2dd4bf','#f87171','#94a3b8','#84cc16','#e879f9','#38bdf8','#facc15','#4ade80','#c084fc'];
-function chart(cfg,h){if(ch)ch.destroy();ch=null;$('#cw').hidden=!cfg;if(cfg){$('#cw').style.height=(h||330)+'px';ch=new Chart($('#cv'),cfg)}}
+function chart(cfg,h,w){if(ch)ch.destroy();ch=null;$('#cw').hidden=!cfg;if(cfg){$('#cw').style.height=(h||330)+'px';$('#cw').style.width=w?w+'px':'';$('#cw').style.minWidth='100%';ch=new Chart($('#cv'),cfg)}}
 function renderG(){const t=$('#gs').value,st_=stats(),ys=[...new Set(st_.map(s=>s.k.slice(0,4)))].reverse();
  if(!$('#gy').options.length){$('#gy').innerHTML='<option value="">Todos los años</option>'+ys.map(y=>`<option>${y}</option>`).join('');$('#gmo').innerHTML='<option value="">Todos los meses</option>'+Array.from({length:12},(_,i)=>`<option value="${p2(i+1)}">${p2(i+1)}</option>`).join('')}
- const y=$('#gy').value,mo=$('#gmo').value,pie=t==='pie',hist=t==='hist';$('#gy').hidden=$('#gmo').hidden=!(pie||hist);$('#gk').hidden=$('#gv').hidden=!pie;
+ const y=$('#gy').value,mo=$('#gmo').value,pie=t==='pie',hist=t==='hist';$('#gy').hidden=$('#gmo').hidden=!(pie||hist);$('#gk').hidden=$('#gv').hidden=!pie;$('#ge').hidden=t!=='evo';
  const keys=new Set(st_.map(s=>s.k).filter(k=>(!y||k.startsWith(y))&&(!mo||k.slice(5)===mo)));
  const tot={};D.movs.forEach(m=>{if(m.cls&&m.cls!=='Nómina'&&keys.has(mk(m.d)))tot[m.cls]=(tot[m.cls]||0)-m.amt});
  const cat=Object.entries(tot).filter(e=>e[1]>0).sort((a,b)=>b[1]-a[1]),R=[...st_].reverse();let h='';Chart.defaults.color='#8fa6c7';Chart.defaults.borderColor='rgba(140,190,255,.14)';Chart.defaults.maintainAspectRatio=false;
@@ -229,14 +229,22 @@ function renderG(){const t=$('#gs').value,st_=stats(),ys=[...new Set(st_.map(s=>
  else if(pie){const med=$('#gk').value==='med',f=med?1/Math.max(keys.size,1):1,rows=cat.map(e=>[e[0],e[1]*f]),sum=rows.reduce((a,e)=>a+e[1],0);
   if($('#gv').value==='g')chart({type:'doughnut',data:{labels:rows.map(e=>e[0]),datasets:[{data:rows.map(e=>r2(e[1])),backgroundColor:rows.map(e=>col(e[0])),borderWidth:0}]},options:{plugins:{legend:{position:'bottom'}}}},430);
   else{chart(null);h=`<table><tr><th>Categoría</th><th>${med?'Media/mes':'Total'}</th><th>%</th></tr>${rows.map(e=>`<tr><td><span class="dot" style="background:${col(e[0])}"></span>${esc(e[0])}</td><td>${eur(e[1])}</td><td>${(100*e[1]/(sum||1)).toFixed(1)}%</td></tr>`).join('')}<tr><td><b>Total</b></td><td><b>${eur(sum)}</b></td><td></td></tr></table><p class="mu">Meses considerados: ${keys.size}</p>`}}
+ else if(t==='evo'){const gc=[...new Set(D.movs.filter(m=>m.cls&&m.cls!=='Nómina').map(m=>m.cls))].sort((a,b)=>a.localeCompare(b,'es')),ge=$('#ge'),prev=ge.value;
+  ge.innerHTML='<option value="s:aho">Ahorro</option><option value="s:int">Intereses</option>'+gc.map(c=>`<option value="c:${esc(c)}">${esc(c)}</option>`).join('');
+  ge.value=[...ge.options].some(o=>o.value===prev)?prev:'s:aho';
+  const [ty,id]=[ge.value.slice(0,1),ge.value.slice(2)],lb=ge.options[ge.selectedIndex].text,mm=Object.fromEntries(st_.map(s=>[s.k,0]));
+  if(ty==='c')D.movs.forEach(m=>{if(m.cls===id&&m.cls!=='Nómina'&&m.d.slice(0,7) in mm)mm[mk(m.d)]-=m.amt});
+  const ks=st_.map(s=>s.k),vals=ty==='s'?st_.map(s=>r2(s[id])):ks.map(k=>r2(mm[k])),c=ty==='s'?(id==='aho'?'#2ee6b6':'#ffb347'):col(id);
+  chart({type:'line',data:{labels:ks.map(lab),datasets:[{label:lb,data:vals,borderColor:c,backgroundColor:c,borderWidth:2.5,tension:.3,pointRadius:4,pointHoverRadius:6}]},options:{plugins:{legend:{display:false},tooltip:{callbacks:{label:x=>lb+': '+eur(x.parsed.y)}}},scales:{y:{ticks:{callback:v=>eur(v)}},x:{ticks:{autoSkip:false}}}}},330,Math.max(ks.length*64,300));
+  $('#cw').parentElement.scrollLeft=1e6;h=ks.length?'':'<p class="mu">Sin datos para mostrar.</p>'}
  else chart(null);
- if(t==='hist'){const cur=mk(ymd(new Date())),F=st_.filter(s=>keys.has(s.k)&&s.k!==cur),n=F.length,av=f=>n?F.reduce((a,s)=>a+s[f],0)/n:0;
+ if(t==='hist'){const F=st_.filter(s=>keys.has(s.k)),n=F.length,av=f=>n?F.reduce((a,s)=>a+s[f],0)/n:0;
   h=`<div class="hm"><div class="hb"><div class="hl">Ahorro medio mensual</div><div class="hv g">${eur(av('aho'))}</div></div><div class="hb"><div class="hl">Gasto medio mensual</div><div class="hv r">${eur(av('gasto'))}</div></div><div class="mu">${n?`Media de ${n} ${n===1?'mes':'meses'}`:'Sin datos para este periodo'}</div></div>`}
  if(t==='res')h=`<table><tr><th>Mes</th><th>Sueldo</th><th>Gasto</th><th>Interés</th><th>Ahorro</th></tr>${R.map(s=>`<tr><td>${lab(s.k)}</td><td>${eur(s.sue)}</td><td>${eur(s.gasto)}</td><td>${eur(s.int)}</td><td>${eur(s.aho)}</td></tr>`).join('')}</table>`;
- if(t==='aj'){const nm={};D.movs.forEach(m=>{if(m.cls==='Nómina')nm[mk(m.d)]=(nm[mk(m.d)]||0)+m.amt});const ks=[...new Set([...st_.map(s=>s.k),latest()].filter(Boolean))].sort().reverse(),inp=(k,f)=>`<input type="number" step="0.01" data-k="${k}" data-f="${f}" value="${(D.params[k]||{})[f]||0}">`;
+ if(t==='aj'){const nm={};D.movs.forEach(m=>{if(m.cls==='Nómina')nm[mk(m.d)]=(nm[mk(m.d)]||0)+m.amt});const ks=[...new Set([...st_.map(s=>s.k),...Object.keys(D.params),latest()].filter(Boolean))].sort().reverse(),inp=(k,f)=>`<input type="number" step="0.01" data-k="${k}" data-f="${f}" value="${(D.params[k]||{})[f]||0}">`;
   h=`<p class="mu">El sueldo se calcula solo como suma de los movimientos «Nómina» del mes; si no hay ninguno, puedes escribirlo a mano. Gastos comunes se suman al gasto del mes.</p><table><tr><th>Mes</th><th>Sueldo</th><th>Gastos comunes</th><th>Intereses</th></tr>${ks.map(k=>`<tr><td>${lab(k)}</td><td>${nm[k]>0?`<span class="a" title="Suma de movimientos Nómina">${eur(nm[k])}</span>`:inp(k,'sueldo')}</td><td>${inp(k,'ajuste')}</td><td>${inp(k,'intereses')}</td></tr>`).join('')}</table>`}
  $('#gt').innerHTML=h}
-$('#gs').onchange=$('#gy').onchange=$('#gmo').onchange=$('#gk').onchange=$('#gv').onchange=renderG;
+$('#gs').onchange=$('#ge').onchange=$('#gy').onchange=$('#gmo').onchange=$('#gk').onchange=$('#gv').onchange=renderG;
 $('#gt').onchange=e=>{const t=e.target;if(!t.dataset.k)return;(D.params[t.dataset.k]=D.params[t.dataset.k]||{})[t.dataset.f]=parseFloat(t.value)||0;saveSoon()};
 
 $('#bre').onclick=async()=>{try{st('Cargando…');await load();S.m=latest();renderM();st('Cargado ✓')}catch(e){st('⚠ '+e.message)}};
