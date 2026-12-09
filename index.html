@@ -129,9 +129,10 @@ const saveSoon=()=>{clearTimeout(tmr);st('…');tmr=setTimeout(save,700)};
 /* ---------- Clasificación por similitud ---------- */
 const STOP=new Set('pago en recibo de a el la sl sa es barcelona bizum compra tarjeta trans'.split(' '));
 const toks=s=>new Set(s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z]+/g,' ').split(' ').filter(w=>w.length>1&&!STOP.has(w)));
-function index(){const I=new Map();D.movs.forEach(m=>{if(!m.cls||m.cls==='Nómina')return;const k=[...toks(m.desc)].sort().join(' ');if(!k)return;const o=I.get(k)||{t:new Set(k.split(' ')),c:{}};o.c[m.cls]=(o.c[m.cls]||0)+1;I.set(k,o)});return I}
-function classify(I,desc){const t=toks(desc);if(!t.size)return '';let best=0,agg={};for(const o of I.values()){let n=0;t.forEach(w=>o.t.has(w)&&n++);const s=2*n/(t.size+o.t.size);if(s<best-1e-9)continue;if(s>best+1e-9){best=s;agg={}}for(const c in o.c)agg[c]=(agg[c]||0)+o.c[c]}
- if(best<.5)return '';return Object.entries(agg).sort((a,b)=>b[1]-a[1])[0][0]}
+const cts=a=>Math.round(Math.abs(a)*100);
+function index(){const I=new Map();D.movs.forEach(m=>{if(!m.cls||m.cls==='Nómina')return;const k=[...toks(m.desc)].sort().join(' ');if(!k)return;const o=I.get(k)||{t:new Set(k.split(' ')),c:{},a:{}};o.c[m.cls]=(o.c[m.cls]||0)+1;(o.a[m.cls]=o.a[m.cls]||new Set()).add(cts(m.amt));I.set(k,o)});return I}
+function classify(I,desc,amt){const t=toks(desc),ct=cts(amt);if(!t.size)return '';let best=0,agg={};for(const o of I.values()){let n=0;t.forEach(w=>o.t.has(w)&&n++);const s=2*n/(t.size+o.t.size);if(s<best-1e-9)continue;if(s>best+1e-9){best=s;agg={}}for(const c in o.c){const g=agg[c]=agg[c]||{n:0,h:0};g.n+=o.c[c];if(o.a[c].has(ct))g.h++}}
+ if(best<.5)return '';return Object.entries(agg).sort((a,b)=>(b[1].h>0)-(a[1].h>0)||b[1].n-a[1].n)[0][0]}
 
 /* ---------- Lectura de extractos ---------- */
 const N=s=>parseFloat(s.replace(/\./g,'').replace(',','.'));
@@ -171,7 +172,7 @@ async function parseXlsx(f){const wb=XLSX.read(await f.arrayBuffer(),{cellDates:
 const dk=m=>m.d+'|'+Math.round(m.amt*100)+'|'+m.desc.toLowerCase().replace(/[^a-z0-9]/g,'');
 $('#fi').onchange=async e=>{const o=$('#fr');o.textContent='Procesando…';try{let log='';const I=index(),seen={};D.movs.forEach(m=>seen[dk(m)]=(seen[dk(m)]||0)+1);
  for(const f of e.target.files){const rows=/\.pdf$/i.test(f.name)?await parsePdf(f):await parseXlsx(f);let add=0,dup=0,blank=0;
-  rows.forEach(r=>{const k=dk(r);if(seen[k]>0){seen[k]--;dup++;return}const cls=r.amt<0?classify(I,r.desc):'';if(!cls)blank++;D.movs.push({id:'n'+Date.now().toString(36)+Math.random().toString(36).slice(2,6),d:r.d,desc:r.desc,amt:r.amt,cls});add++});
+  rows.forEach(r=>{const k=dk(r);if(seen[k]>0){seen[k]--;dup++;return}const cls=r.amt<0?classify(I,r.desc,r.amt):'';if(!cls)blank++;D.movs.push({id:'n'+Date.now().toString(36)+Math.random().toString(36).slice(2,6),d:r.d,desc:r.desc,amt:r.amt,cls});add++});
   log+=`${f.name}: ${rows.length} leídas · ${add} añadidas · ${dup} duplicadas · ${blank} sin clasificar\n`}
  e.target.value='';o.textContent=log||'Nada que procesar';S.m=latest();save();renderM()}catch(err){o.textContent='Error: '+err.message}};
 
